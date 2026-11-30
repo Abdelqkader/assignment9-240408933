@@ -554,3 +554,61 @@ readinglist> db.books.getIndexes()
 
 Besides the default `_id_` index there is my unique index `title_author_unique` on `{ title: 1, author: 1 }` with `unique: true` and the collation with `strength: 2` (case-insensitive). `author_1` is a normal index that makes "books of this author" fast (used by the author filter and by the 409 check when deleting an author).
 
+## Reasoning questions
+
+**1. Persistence.** I restarted the server first: all books and authors were still there,
+because the data is in MongoDB and not in the Node process any more (in Assignment 9 a
+restart lost everything). Then `docker compose down` + `docker compose up -d`: still 9 books
+and 7 authors. `down` removes the container, but the data lives in the **named volume**
+`mongo-data` (the `volumes:` part of `compose.yaml`, mounted on `/data/db`), and the volume
+is kept. Finally `docker compose down -v` + `docker compose up -d`: 0 books, 0 authors, and
+`GET /api/stats` answered `{"total":0,...,"byGenre":{}}`, because `-v` also deletes the named
+volume. Even the indexes were gone (`db.books.getIndexes()` said "ns does not exist") until I
+restarted the server, which builds them again with `Model.init()`.
+
+**2. unique.** Creating "the hobbit" again for Tolkien gave `MongoServerError` with
+**code 11000** (`E11000 duplicate key error collection: readinglist.books index:
+title_author_unique ...`). `unique` is not a validator: Mongoose only uses it to **create an
+index**, and the check is done by MongoDB when the document is written, so it is not a
+`ValidationError` and `validate()` does not see it. This is also safer than "search, then
+insert", because two requests at the same time could both pass a search. My `handleDbError`
+helper looks for `err.code === 11000` and answers 409.
+
+**3. Update validators.** In a scratch script, `Book.findByIdAndUpdate(id, { year: 3000 })`
+with no options **saved year 3000** without any error - the schema's `min`/custom validators
+did not run at all. With `{ runValidators: true }` the same update failed with
+`ValidationError: year: year must be between 1000 and the current year`. Even with
+`runValidators`, update validators only check the paths in the update, and inside them `this`
+is the query, not the document, so a rule that needs two fields (rating needs read) is not
+reliable. With find → change → `save()` the whole document is validated, defaults are
+applied and `this` is the document, which is why PATCH and PUT use it.
+
+**4. Not found vs invalid.** A malformed id (like `123`) is not an ObjectId at all, so it
+cannot exist in the collection: if you pass it to `findById`, Mongoose throws a `CastError`.
+A well-formed id (24 hex characters) is a valid ObjectId that simply matches no document:
+`findById` returns `null`. My API checks the id with `mongoose.isObjectIdOrHexString` before
+the query and answers **400** for the first case and **404** for the second.
+
+**5. Embedding vs referencing.** Tags are small strings that belong only to their book, are
+always shown with it and are never changed on their own, so embedding them means one read
+gets everything. An author is shared by many books and has its own data and its own routes;
+referencing means renaming an author changes one document instead of every book. If tags
+became a managed list (with a description and colour, renamed in one place for all books), I
+would move them to their own collection and reference them.
+
+**6. Integrity and populate.** I deleted "Yuval Noah Harari" directly in mongosh (so my
+409 check in the route was skipped) and then asked for `GET /api/books?q=sapiens`: the book
+came back with `"author": null`. The book still stores the ObjectId, but `populate` finds no
+author with that id and puts `null` - MongoDB has no foreign keys, so nothing stopped the
+delete. That is why `DELETE /api/authors/:id` counts the author's books first. For a list of
+ten books, `populate` sends **two queries in total**, not eleven: one `books.find` and one
+`authors.find({ _id: { $in: [...] } })` with all the different author ids (I saw this with
+the Mongoose debug option).
+
+**7. Secrets and configuration.** The connection string is only in `server/.env` (not
+committed, listed in `.gitignore`), and a default local one is in `server/db.js` and
+`server/.env.example` (committed, but it has no password - it is `127.0.0.1`). A classmate
+or a hosted database like Atlas only changes `MONGODB_URI` in their own `.env` (or sets the
+environment variable on the hosting service); no code changes. `compose.yaml` has no
+credentials either.
+
