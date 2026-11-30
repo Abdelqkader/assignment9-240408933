@@ -34,8 +34,8 @@ export default function App() {
 
     api
       .getBooks(filters, controller.signal)
-      .then((data) => {
-        setBooks(data);
+      .then(({ items }) => {
+        setBooks(items);
         setLoading(false);
       })
       .catch((err) => {
