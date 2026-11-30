@@ -2,7 +2,7 @@ import { GENRES } from './genres.js';
 
 // Search, filters and sort. Every change goes up to App, which asks the
 // server for a new list (nothing is filtered in the browser).
-export default function Controls({ filters, onChange }) {
+export default function Controls({ filters, authors, onChange }) {
   function update(field, value) {
     onChange({ ...filters, [field]: value });
   }
@@ -13,7 +13,7 @@ export default function Controls({ filters, onChange }) {
         Search
         <input
           type="search"
-          placeholder="Title or author"
+          placeholder="Title"
           value={filters.q}
           onChange={(e) => update('q', e.target.value)}
         />
@@ -30,6 +30,26 @@ export default function Controls({ filters, onChange }) {
       </label>
 
       <label>
+        Author
+        <select value={filters.author} onChange={(e) => update('author', e.target.value)}>
+          <option value="">All authors</option>
+          {authors.map((author) => (
+            <option key={author.id} value={author.id}>{author.name}</option>
+          ))}
+        </select>
+      </label>
+
+      <label>
+        Tag
+        <input
+          type="search"
+          placeholder="e.g. classic"
+          value={filters.tag}
+          onChange={(e) => update('tag', e.target.value)}
+        />
+      </label>
+
+      <label>
         Read
         <select value={filters.read} onChange={(e) => update('read', e.target.value)}>
           <option value="">All</option>
@@ -41,9 +61,8 @@ export default function Controls({ filters, onChange }) {
       <label>
         Sort by
         <select value={filters.sort} onChange={(e) => update('sort', e.target.value)}>
-          <option value="">Added (id)</option>
+          <option value="createdAt">Date added</option>
           <option value="title">Title</option>
-          <option value="author">Author</option>
           <option value="year">Year</option>
           <option value="rating">Rating</option>
         </select>

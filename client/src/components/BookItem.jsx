@@ -1,9 +1,21 @@
-export default function BookItem({ book, busy, onToggleRead, onRate, onEdit, onDelete }) {
+export default function BookItem({ book, busy, onToggleRead, onRate, onEdit, onDelete, onTag }) {
   return (
     <li className={book.read ? 'book read' : 'book'}>
       <div className="info">
         <strong>{book.title}</strong>
-        <span>{book.author} · {book.year} · <span className="tag">{book.genre}</span></span>
+        <span>
+          {book.author ? book.author.name : 'Unknown author'} · {book.year} ·{' '}
+          <span className="tag">{book.genre}</span>
+        </span>
+        {book.tags.length > 0 && (
+          <span className="book-tags">
+            {book.tags.map((tag) => (
+              <button key={tag} type="button" className="chip" onClick={() => onTag(tag)} title={`Show books tagged "${tag}"`}>
+                #{tag}
+              </button>
+            ))}
+          </span>
+        )}
       </div>
 
       <div className="actions">

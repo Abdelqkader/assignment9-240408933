@@ -1,27 +1,37 @@
 import { useState } from 'react';
 import { GENRES } from './genres.js';
+import ErrorMessage from './ErrorMessage.jsx';
 
-const EMPTY = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '' };
+const EMPTY = { title: '', author: '', year: '', genre: 'fiction', read: false, rating: '', tags: '' };
 
 function toForm(book) {
   if (!book) return EMPTY;
   return {
     title: book.title,
-    author: book.author,
+    author: book.author ? book.author.id : '',
     year: String(book.year),
     genre: book.genre,
     read: book.read,
     rating: book.rating === null ? '' : String(book.rating),
+    tags: book.tags.join(', '),
   };
 }
 
+// "a, B ,c" -> ["a", "B", "c"]; the server trims and lower-cases them.
+function parseTags(text) {
+  return text
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag !== '');
+}
+
 // Used for both "add" (POST) and "edit" (PUT). The parent decides which
-// request to send in onSubmit. The form only does light checks; the real
-// validation is on the server and its message is shown here.
-export default function BookForm({ book, onSubmit, onCancel }) {
+// request to send in onSubmit. The real validation is on the server; its
+// message and the details of a 400 are shown here.
+export default function BookForm({ book, authors, onSubmit, onCancel }) {
   const [form, setForm] = useState(() => toForm(book));
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
 
   function update(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -29,7 +39,7 @@ export default function BookForm({ book, onSubmit, onCancel }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
-    setError('');
+    setError(null);
     setSubmitting(true);
     try {
       await onSubmit({
@@ -39,10 +49,11 @@ export default function BookForm({ book, onSubmit, onCancel }) {
         genre: form.genre,
         read: form.read,
         rating: form.rating === '' ? null : Number(form.rating),
+        tags: parseTags(form.tags),
       });
       if (!book) setForm(EMPTY);
     } catch (err) {
-      setError(err.message);
+      setError(err);
     } finally {
       setSubmitting(false);
     }
@@ -58,7 +69,12 @@ export default function BookForm({ book, onSubmit, onCancel }) {
       </label>
       <label>
         Author
-        <input value={form.author} onChange={(e) => update('author', e.target.value)} required maxLength={100} />
+        <select value={form.author} onChange={(e) => update('author', e.target.value)} required>
+          <option value="">Choose an author…</option>
+          {authors.map((author) => (
+            <option key={author.id} value={author.id}>{author.name}</option>
+          ))}
+        </select>
       </label>
       <label>
         Year
@@ -85,8 +101,12 @@ export default function BookForm({ book, onSubmit, onCancel }) {
           ))}
         </select>
       </label>
+      <label>
+        Tags <small>(comma separated, at most 5)</small>
+        <input value={form.tags} onChange={(e) => update('tags', e.target.value)} placeholder="classic, short" />
+      </label>
 
-      {error && <p className="error">{error}</p>}
+      <ErrorMessage error={error} />
 
       <div className="buttons">
         <button type="submit" disabled={submitting}>
