@@ -612,3 +612,64 @@ or a hosted database like Atlas only changes `MONGODB_URI` in their own `.env` (
 environment variable on the hosting service); no code changes. `compose.yaml` has no
 credentials either.
 
+## Self-study notes
+
+**Case-insensitive unique title.** A normal unique index is case-sensitive. I used a unique
+compound index with a **collation** `{ locale: 'en', strength: 2 }`: strength 2 compares
+base letters and accents but ignores case, so "The Hobbit" and "THE HOBBIT" are equal for
+the index. I tested it with request 12 above (409) and in mongosh with
+`db.books.getIndexes()`, which shows the collation. The list query also uses the same
+collation, so sorting by title ignores case. The other option was an extra normalised field
+(`titleLower`) with a normal unique index; the collation needs no extra field.
+
+**Statistics with the aggregation pipeline.** `/api/stats` uses one `$group` stage by
+`genre` that counts the books, the read books, the rated books and the sum of the ratings
+(`$cond`, `$ifNull`). The database sends back at most six small groups, and the server only
+adds them up. This stays fast even with many books, unlike loading every book into
+JavaScript. `byGenre` automatically has only genres with at least one book, because a group
+exists only if a book has that genre.
+
+**`isValidObjectId` vs `isObjectIdOrHexString`.** The documentation says
+`isValidObjectId` returns true for anything Mongoose can **cast** to an ObjectId (older
+versions even accepted any 12-character string or a number), while `isObjectIdOrHexString`
+is strict: only an ObjectId instance or a 24-character hex string. I tested both in
+Mongoose 9: for `"123"`, `"abcdefghijkl"`, `123` and a 24-hex string they gave the same
+answers, but I used `isObjectIdOrHexString` because its rule is exactly the one I want for a
+URL parameter.
+
+**Logging the queries.** `mongoose.set('debug', true)` prints every query. I turned it on
+with `DEBUG_MONGOOSE=true` in `.env` (see `db.js`). For a page of ten books it printed only:
+
+```
+Mongoose: books.find({}, { limit: 10 })
+Mongoose: authors.find({ _id: { '$in': [ ObjectId("..."), ObjectId("..."), ... ] } }, ...)
+```
+
+so `populate` is one extra query with `$in`, not one query per book.
+
+**`lean()`.** `lean()` returns plain JavaScript objects instead of Mongoose documents. It
+is faster, but plain objects have no `toJSON` from the schema, so the transform does not
+run: in my test `JSON.stringify` of a lean book showed `_id` and `__v`. That would leak
+`_id` to the client and break the client's `book.id`, so I do not use `lean()` for API
+responses (the aggregation in `/api/stats` returns plain objects too, but I build the answer
+myself there).
+
+**MongoDB logs.** `docker compose logs mongo` (or `-f` to follow) shows the container's
+output. The lines are JSON; for example I saw `"msg":"Waiting for connections"` when the
+database was ready and `"msg":"Connection accepted"` when my server connected.
+
+## Challenges
+
+- **Docker on macOS:** I did not have Docker Desktop, so I installed Colima and the Docker
+  CLI with Homebrew. `docker compose` did not work at first until the compose plugin was
+  linked in `~/.docker/cli-plugins`.
+- **The rating rule on PATCH:** with only `{ "read": false }` sent, Mongoose did not
+  re-validate `rating` because that path was not modified. I added a `pre('validate')` hook
+  that marks `rating` as modified when `read` changes, so the rule runs and the answer is 400
+  (request 8). The client sends `{ read: false, rating: null }` when the user un-reads a book.
+- **Populate in the JSON:** I wanted the author as `{ id, name }` only, so I populate with
+  `select: 'name'`; the Author schema's own `toJSON` transform then turns `_id` into `id`.
+- **Paging after a delete:** when the last book of a page was deleted, the client showed
+  an empty page. Now it goes back one page.
+- **Indexes after `down -v`:** the unique index disappears with the volume, so the server
+  calls `Model.init()` before listening and the seed script does it too.
