@@ -3,6 +3,9 @@ import cors from 'cors';
 import * as store from './booksStore.js';
 import { parseId, validateBook, validateQuery } from './validate.js';
 import { connectToDatabase } from './db.js';
+import { Author } from './models/Author.js';
+import { Book } from './models/Book.js';
+import authorsRouter from './routes/authors.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -55,6 +58,8 @@ function getIdOr400(req, res) {
 }
 
 // ---------- Routes ----------
+
+app.use('/api/authors', authorsRouter);
 
 app.get('/api/books', async (req, res) => {
   const { error, value: options } = validateQuery(req.query);
@@ -252,6 +257,8 @@ app.use((err, req, res, next) => {
 // If the database cannot be reached, stop with a clear message and exit code 1.
 try {
   await connectToDatabase();
+  // Build the indexes (unique!) before the first request arrives.
+  await Promise.all([Author.init(), Book.init()]);
 } catch (err) {
   console.error(`Could not connect to MongoDB: ${err.message}`);
   console.error('Is the database running? Try "docker compose up -d" in the project root.');
