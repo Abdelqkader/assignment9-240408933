@@ -194,3 +194,274 @@ A malformed `:id` is a 400 (checked with `mongoose.isObjectIdOrHexString`), a we
 that matches nothing is a 404. An unknown path under `/api` is a 404 `{ "error": "Not found" }`,
 and broken JSON in a body is a 400 JSON answer.
 
+## Testing evidence (curl)
+
+All requests were sent to the running server right after `npm run seed`, in this order.
+Ids are real ids from my database. Some noise headers (`Connection`, `Keep-Alive`, `ETag`,
+`X-Powered-By`, CORS headers) are removed to keep it short.
+
+### 1. 200 - list with three query parameters (`genre`, `sort`, `order`) and `limit`; see `X-Total-Count`
+```console
+$ curl --include 'http://localhost:3000/api/books?genre=fantasy&sort=year&order=desc&limit=2'
+HTTP/1.1 200 OK
+X-Total-Count: 3
+Content-Type: application/json; charset=utf-8
+Content-Length: 617
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+[{"title":"Harry Potter and the Philosopher's Stone","author":{"name":"J. K. Rowling","id":"6b0d73f2d74e12e46040a938"},"year":1997,"genre":"fantasy","read":true,"rating":null,"tags":["magic","series"],"createdAt":"2026-11-30T13:02:42.938Z","updatedAt":"2026-11-30T13:02:42.938Z","id":"6b0d73f2d74e12e46040a941"},{"title":"The Fellowship of the Ring","author":{"name":"J. R. R. Tolkien","id":"6b0d73f2d74e12e46040a935"},"year":1954,"genre":"fantasy","read":false,"rating":null,"tags":["adventure","series"],"createdAt":"2026-11-30T13:02:42.938Z","updatedAt":"2026-11-30T13:02:42.938Z","id":"6b0d73f2d74e12e46040a93d"}]
+
+```
+
+### 2. 200 - one book, the author is populated as `{ name, id }`
+```console
+$ curl --include http://localhost:3000/api/books/6b0d73f2d74e12e46040a93c
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Content-Length: 285
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"title":"The Hobbit","author":{"name":"J. R. R. Tolkien","id":"6b0d73f2d74e12e46040a935"},"year":1937,"genre":"fantasy","read":true,"rating":4,"tags":["adventure","dragons"],"createdAt":"2026-11-30T13:02:42.938Z","updatedAt":"2026-11-30T13:02:42.938Z","id":"6b0d73f2d74e12e46040a93c"}
+
+```
+
+### 3. 200 - statistics before a change
+```console
+$ curl --include http://localhost:3000/api/stats
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Content-Length: 127
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"total":9,"read":5,"unread":4,"averageRating":4.5,"byGenre":{"fantasy":3,"fiction":2,"history":2,"non-fiction":1,"science":1}}
+
+```
+
+### 4. 201 - create a book (see the `Location` header; tags were trimmed and lower-cased)
+```console
+$ curl --include -X POST http://localhost:3000/api/books -H 'Content-Type: application/json' -d '{"title":"The Silmarillion","author":"6b0d73f2d74e12e46040a935","year":1977,"genre":"fantasy","read":true,"rating":3,"tags":[" Middle-Earth ","Myths"]}'
+HTTP/1.1 201 Created
+Location: /api/books/6b0d73f5f442d226f219b8db
+Content-Type: application/json; charset=utf-8
+Content-Length: 292
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"title":"The Silmarillion","author":{"name":"J. R. R. Tolkien","id":"6b0d73f2d74e12e46040a935"},"year":1977,"genre":"fantasy","read":true,"rating":3,"tags":["middle-earth","myths"],"createdAt":"2026-11-30T13:02:45.053Z","updatedAt":"2026-11-30T13:02:45.053Z","id":"6b0d73f5f442d226f219b8db"}
+
+```
+
+### 5. 200 - statistics after the change (total 10, read 6, fantasy 4, new average)
+```console
+$ curl --include http://localhost:3000/api/stats
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Content-Length: 128
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"total":10,"read":6,"unread":4,"averageRating":4.2,"byGenre":{"fantasy":4,"fiction":2,"history":2,"non-fiction":1,"science":1}}
+
+```
+
+### 6. 400 - invalid body: every failing field is listed in `details`
+```console
+$ curl --include -X POST http://localhost:3000/api/books -H 'Content-Type: application/json' -d '{"title":"  ","author":"6b0d73f2d74e12e46040a935","year":2999,"genre":"poetry","tags":["a","b","c","d","e","f"]}'
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Content-Length: 222
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Validation failed","details":["title is required","year must be between 1000 and the current year","genre must be one of: fiction, non-fiction, science, history, fantasy, other","a book can have at most 5 tags"]}
+
+```
+
+### 7. 400 - a rating for a book that is not read
+```console
+$ curl --include -X POST http://localhost:3000/api/books -H 'Content-Type: application/json' -d '{"title":"Unfinished Tales","author":"6b0d73f2d74e12e46040a935","year":1980,"read":false,"rating":4}'
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Content-Length: 84
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Validation failed","details":["rating is allowed only when read is true"]}
+
+```
+
+### 8. 400 - PATCH with only `{"read":false}` on a rated book (the rating rule still runs)
+```console
+$ curl --include -X PATCH http://localhost:3000/api/books/6b0d73f2d74e12e46040a93c -H 'Content-Type: application/json' -d '{"read":false}'
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Content-Length: 84
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Validation failed","details":["rating is allowed only when read is true"]}
+
+```
+
+### 9. 400 - malformed id
+```console
+$ curl --include http://localhost:3000/api/books/123
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Content-Length: 57
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Book id must be a valid ObjectId, got \"123\""}
+
+```
+
+### 10. 404 - well-formed id that matches nothing
+```console
+$ curl --include http://localhost:3000/api/books/6b0d000000000000000000aa
+HTTP/1.1 404 Not Found
+Content-Type: application/json; charset=utf-8
+Content-Length: 51
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Book 6b0d000000000000000000aa not found"}
+
+```
+
+### 11. 400 - author id that does not exist
+```console
+$ curl --include -X POST http://localhost:3000/api/books -H 'Content-Type: application/json' -d '{"title":"Ghost Book","author":"6b0d000000000000000000aa","year":2000}'
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Content-Length: 58
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"author 6b0d000000000000000000aa does not exist"}
+
+```
+
+### 12. 409 - duplicate book (same author, title in a different case; comes from the unique index)
+```console
+$ curl --include -X POST http://localhost:3000/api/books -H 'Content-Type: application/json' -d '{"title":"THE HOBBIT","author":"6b0d73f2d74e12e46040a935","year":1937}'
+HTTP/1.1 409 Conflict
+Content-Type: application/json; charset=utf-8
+Content-Length: 81
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Duplicate value: another document already has the same title + author"}
+
+```
+
+### 13. 409 - delete an author who still has books
+```console
+$ curl --include -X DELETE http://localhost:3000/api/authors/6b0d73f2d74e12e46040a935
+HTTP/1.1 409 Conflict
+Content-Type: application/json; charset=utf-8
+Content-Length: 115
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Cannot delete \"J. R. R. Tolkien\": the author still has 3 book(s). Delete or change those books first."}
+
+```
+
+### 14. 204 - delete a book (no body)
+```console
+$ curl --include -X DELETE http://localhost:3000/api/books/6b0d73f5f442d226f219b8db
+HTTP/1.1 204 No Content
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+
+```
+
+### 15. 404 - the same delete repeated
+```console
+$ curl --include -X DELETE http://localhost:3000/api/books/6b0d73f5f442d226f219b8db
+HTTP/1.1 404 Not Found
+Content-Type: application/json; charset=utf-8
+Content-Length: 51
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Book 6b0d73f5f442d226f219b8db not found"}
+
+```
+
+### 16. 200 - filter by author and tag, sorted by rating (descending)
+```console
+$ curl --include 'http://localhost:3000/api/books?author=6b0d73f2d74e12e46040a935&tag=adventure&sort=rating&order=desc'
+HTTP/1.1 200 OK
+X-Total-Count: 2
+Content-Type: application/json; charset=utf-8
+Content-Length: 592
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+[{"title":"The Hobbit","author":{"name":"J. R. R. Tolkien","id":"6b0d73f2d74e12e46040a935"},"year":1937,"genre":"fantasy","read":true,"rating":4,"tags":["adventure","dragons"],"createdAt":"2026-11-30T13:02:42.938Z","updatedAt":"2026-11-30T13:02:42.938Z","id":"6b0d73f2d74e12e46040a93c"},{"title":"The Fellowship of the Ring","author":{"name":"J. R. R. Tolkien","id":"6b0d73f2d74e12e46040a935"},"year":1954,"genre":"fantasy","read":false,"rating":null,"tags":["adventure","series"],"createdAt":"2026-11-30T13:02:42.938Z","updatedAt":"2026-11-30T13:02:42.938Z","id":"6b0d73f2d74e12e46040a93d"}]
+
+```
+
+### 17. 400 - repeated query parameter
+```console
+$ curl --include 'http://localhost:3000/api/books?genre=fiction&genre=history'
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Content-Length: 61
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Query parameter \"genre\" must be given only once"}
+
+```
+
+### 18. 400 - malformed JSON (a JSON error, not the HTML page of Express)
+```console
+$ curl --include -X POST http://localhost:3000/api/books -H 'Content-Type: application/json' -d '{"title": '
+HTTP/1.1 400 Bad Request
+Content-Type: application/json; charset=utf-8
+Content-Length: 42
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Malformed JSON in request body"}
+
+```
+
+### 19. 201 - create an author
+```console
+$ curl --include -X POST http://localhost:3000/api/authors -H 'Content-Type: application/json' -d '{"name":"Ursula K. Le Guin","born":1929}'
+HTTP/1.1 201 Created
+Location: /api/authors/6b0d73f5f442d226f219b8df
+Content-Type: application/json; charset=utf-8
+Content-Length: 150
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"name":"Ursula K. Le Guin","born":1929,"createdAt":"2026-11-30T13:02:45.199Z","updatedAt":"2026-11-30T13:02:45.199Z","id":"6b0d73f5f442d226f219b8df"}
+
+```
+
+### 20. 409 - an author with the same name (unique index on `name`)
+```console
+$ curl --include -X POST http://localhost:3000/api/authors -H 'Content-Type: application/json' -d '{"name":"Ursula K. Le Guin"}'
+HTTP/1.1 409 Conflict
+Content-Type: application/json; charset=utf-8
+Content-Length: 71
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Duplicate value: another document already has the same name"}
+
+```
+
+### 21. 404 - unknown path under /api
+```console
+$ curl --include http://localhost:3000/api/nothing
+HTTP/1.1 404 Not Found
+Content-Type: application/json; charset=utf-8
+Content-Length: 21
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Not found"}
+
+```
+
+### 22. 500 - the error middleware (`/api/crash` throws inside an async handler)
+```console
+$ curl --include http://localhost:3000/api/crash
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json; charset=utf-8
+Content-Length: 32
+Date: Mon, 30 Nov 2026 13:02:45 GMT
+
+{"error":"Something went wrong"}
+
+```
+
