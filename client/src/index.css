@@ -184,8 +184,9 @@ button.danger {
 
 .banner {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   background: #fdecea;
   border: 1px solid #f5c2c0;
   border-radius: 8px;
@@ -198,6 +199,84 @@ button.danger {
   color: #c62828;
   font-size: 1.1rem;
   padding: 0 4px;
+}
+
+.banner p {
+  margin: 0;
+  flex: 1;
+}
+
+.banner .details {
+  flex-basis: 100%;
+  order: 3;
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 0.9rem;
+}
+
+.book-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.chip {
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #3730a3;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.8rem;
+}
+
+.pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.authors {
+  margin-top: 16px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.authors h2 {
+  margin-top: 0;
+}
+
+.author-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.author-form input {
+  flex: 1 1 120px;
+}
+
+.author-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+.author-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  border-top: 1px solid #f1f1f1;
+}
+
+button.small {
+  padding: 2px 8px;
+  font-size: 0.8rem;
 }
 
 @media (max-width: 800px) {

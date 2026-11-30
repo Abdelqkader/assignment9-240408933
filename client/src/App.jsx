@@ -6,6 +6,7 @@ import BookList from './components/BookList.jsx';
 import BookForm from './components/BookForm.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
 import AuthorsPanel from './components/AuthorsPanel.jsx';
+import Pager from './components/Pager.jsx';
 import ErrorMessage from './components/ErrorMessage.jsx';
 
 const START_FILTERS = { q: '', genre: '', read: '', author: '', tag: '', sort: 'createdAt', order: 'asc' };
@@ -189,6 +190,7 @@ export default function App() {
             onDelete={handleDelete}
             onTag={handleTag}
           />
+          <Pager page={page} limit={PAGE_SIZE} total={total} disabled={loading} onChange={setPage} />
         </div>
 
         <aside>
