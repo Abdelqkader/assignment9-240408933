@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import * as store from './booksStore.js';
 import { parseId, validateBook, validateQuery } from './validate.js';
+import { connectToDatabase } from './db.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -245,6 +246,17 @@ app.use((err, req, res, next) => {
   }
   res.status(500).json({ error: 'Something went wrong' });
 });
+
+// ---------- Start ----------
+// Connect to MongoDB first and only then accept requests.
+// If the database cannot be reached, stop with a clear message and exit code 1.
+try {
+  await connectToDatabase();
+} catch (err) {
+  console.error(`Could not connect to MongoDB: ${err.message}`);
+  console.error('Is the database running? Try "docker compose up -d" in the project root.');
+  process.exit(1);
+}
 
 app.listen(PORT, () => {
   console.log(`Reading List API on http://localhost:${PORT} (allowed origin: ${CLIENT_ORIGIN})`);
