@@ -465,3 +465,92 @@ Date: Mon, 30 Nov 2026 13:02:45 GMT
 
 ```
 
+## mongosh evidence
+
+Run inside the container with `docker compose exec mongo mongosh readinglist`.
+
+### `db.books.findOne()`
+
+```console
+readinglist> db.books.findOne()
+{
+  _id: ObjectId('6b0d7c9d18de4acb0acadbd5'),
+  title: 'The Little Prince',
+  author: ObjectId('6b0d7c9d18de4acb0acadbce'),
+  year: 1943,
+  genre: 'fiction',
+  read: true,
+  rating: 5,
+  tags: [
+    'classic',
+    'short'
+  ],
+  createdAt: ISODate('2026-11-30T13:39:41.312Z'),
+  updatedAt: ISODate('2026-11-30T13:39:41.312Z'),
+  __v: 0
+}
+```
+
+The `author` field is stored as an `ObjectId` (only the reference, not the name). The API replaces it with `{ id, name }` using `populate`. `tags` is a normal array inside the book document (embedded). `_id` and `__v` are in the database, but the toJSON transform hides them in the API. `createdAt`/`updatedAt` come from `timestamps`.
+
+### `db.authors.findOne()`
+
+```console
+readinglist> db.authors.findOne()
+{
+  _id: ObjectId('6b0d7c9d18de4acb0acadbcf'),
+  name: 'J. R. R. Tolkien',
+  born: 1892,
+  createdAt: ISODate('2026-11-30T13:39:41.307Z'),
+  updatedAt: ISODate('2026-11-30T13:39:41.307Z'),
+  __v: 0
+}
+```
+
+The author document has no list of books: the relationship is stored only on the book side, so "the books of an author" is the query `db.books.find({ author: <id> })`.
+
+### `db.books.getIndexes()`
+
+```console
+readinglist> db.books.getIndexes()
+[
+  {
+    v: 2,
+    key: {
+      _id: 1
+    },
+    name: '_id_'
+  },
+  {
+    v: 2,
+    key: {
+      title: 1,
+      author: 1
+    },
+    name: 'title_author_unique',
+    unique: true,
+    collation: {
+      locale: 'en',
+      caseLevel: false,
+      caseFirst: 'off',
+      strength: 2,
+      numericOrdering: false,
+      alternate: 'non-ignorable',
+      maxVariable: 'punct',
+      normalization: false,
+      backwards: false,
+      version: '57.1'
+    }
+  },
+  {
+    v: 2,
+    key: {
+      author: 1
+    },
+    name: 'author_1'
+  }
+]
+```
+
+Besides the default `_id_` index there is my unique index `title_author_unique` on `{ title: 1, author: 1 }` with `unique: true` and the collation with `strength: 2` (case-insensitive). `author_1` is a normal index that makes "books of this author" fast (used by the author filter and by the 409 check when deleting an author).
+
