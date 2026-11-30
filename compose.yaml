@@ -1,0 +1,16 @@
+# Local MongoDB for the Reading List API (Assignment 10).
+# Start it with:  docker compose up -d
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    ports:
+      # Published to this computer only, not to the whole network.
+      - "127.0.0.1:27017:27017"
+    volumes:
+      # Named volume: the data survives "docker compose down",
+      # and is deleted only by "docker compose down -v".
+      - mongo-data:/data/db
+
+volumes:
+  mongo-data:
