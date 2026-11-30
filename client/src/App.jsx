@@ -5,6 +5,7 @@ import Controls from './components/Controls.jsx';
 import BookList from './components/BookList.jsx';
 import BookForm from './components/BookForm.jsx';
 import StatsPanel from './components/StatsPanel.jsx';
+import AuthorsPanel from './components/AuthorsPanel.jsx';
 import ErrorMessage from './components/ErrorMessage.jsx';
 
 const START_FILTERS = { q: '', genre: '', read: '', author: '', tag: '', sort: 'createdAt', order: 'asc' };
@@ -151,6 +152,17 @@ export default function App() {
     changeFilters({ ...filters, tag });
   }
 
+  async function handleAddAuthor(author) {
+    await authorsApi.createAuthor(author); // throws on 400 / 409
+    refresh();
+  }
+
+  async function handleDeleteAuthor(author) {
+    await authorsApi.deleteAuthor(author.id); // 409 when the author still has books
+    if (filters.author === author.id) changeFilters({ ...filters, author: '' });
+    refresh();
+  }
+
   return (
     <div className="app">
       <header>
@@ -191,6 +203,7 @@ export default function App() {
           ) : (
             <BookForm key="new" authors={authors} onSubmit={handleAdd} />
           )}
+          <AuthorsPanel authors={authors} onAdd={handleAddAuthor} onDelete={handleDeleteAuthor} />
         </aside>
       </main>
     </div>
