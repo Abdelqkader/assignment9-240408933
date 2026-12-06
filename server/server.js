@@ -7,7 +7,8 @@ import { Book } from './models/Book.js';
 import { User } from './models/User.js';
 import { logger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
-import { login, register, warmUpAuth } from './handlers/auth.js';
+import { requireAuth } from './middleware/auth.js';
+import { login, me, register, warmUpAuth } from './handlers/auth.js';
 import { createBook, deleteBook, getBook, listBooks, replaceBook, updateBook } from './handlers/books.js';
 import { createAuthor, deleteAuthor, getAuthor, listAuthors, updateAuthor } from './handlers/authors.js';
 import { getStats } from './handlers/stats.js';
@@ -17,28 +18,42 @@ checkJwtSecret();
 
 const app = express();
 
-// ---------- Middleware for every request (order matters) ----------
+// ---------- 1. Middleware for every request (order matters, see README) ----------
 
-// CORS first, then JSON bodies, then the request log.
+// 1a. CORS first: the browser's preflight (OPTIONS) request never carries the token,
+//     so it must be answered before requireAuth could refuse it.
 app.use(
   cors({
     origin: CLIENT_ORIGIN, // only the client's exact origin
-    exposedHeaders: ['Location', 'X-Total-Count'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['Location', 'X-Total-Count', 'WWW-Authenticate'],
   }),
 );
 
+// 1b. JSON bodies, before every route that reads req.body.
 app.use(express.json());
 
-// One log line per request (method, path, status, time). Never the body.
+// 1c. One log line per request (method, path, status, time). Never the body or the token.
 app.use(logger);
 
-// ---------- Public routes ----------
+// ---------- 2. Public routes (registered BEFORE the protection below) ----------
 
 app.post('/api/auth/register', register);
 app.post('/api/auth/login', login);
 
-// ---------- Routes ----------
-// Plain handler functions from ./handlers, registered here (no express.Router).
+// ---------- 3. Protection by path prefix ----------
+// Everything under these prefixes needs a valid token. A route added later under
+// one of them is protected automatically, without changing the route itself.
+
+app.use('/api/me', requireAuth);
+app.use('/api/books', requireAuth);
+app.use('/api/authors', requireAuth);
+app.use('/api/stats', requireAuth);
+app.use('/api/crash', requireAuth);
+
+// ---------- 4. Protected routes ----------
+
+app.get('/api/me', me);
 
 app.get('/api/books', listBooks);
 app.post('/api/books', createBook);
@@ -49,6 +64,7 @@ app.delete('/api/books/:id', validateId, deleteBook);
 
 app.get('/api/stats', getStats);
 
+// Authors: shared by all users.
 app.get('/api/authors', listAuthors);
 app.post('/api/authors', createAuthor);
 app.get('/api/authors/:id', validateId, getAuthor);
@@ -62,13 +78,13 @@ app.get('/api/crash', async () => {
   throw new Error('Test crash from /api/crash');
 });
 
-// ---------- 404 fallback ----------
+// ---------- 5. 404 fallback ----------
 // No route matched anything under /api.
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// ---------- Error handling ----------
+// ---------- 6. Error handling ----------
 // Four parameters, registered after all routes.
 app.use((err, req, res, next) => {
   // Broken JSON in the body: express.json() throws a SyntaxError with status 400.

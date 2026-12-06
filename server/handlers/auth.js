@@ -101,6 +101,11 @@ export async function login(req, res) {
   res.json({ token: createToken(user), user });
 }
 
+// GET /api/me  (after requireAuth)
+export function me(req, res) {
+  res.json(req.user);
+}
+
 // Prepares the dummy hash at start-up, so the first unknown-email login is not faster or slower.
 export function warmUpAuth() {
   return getDummyHash();

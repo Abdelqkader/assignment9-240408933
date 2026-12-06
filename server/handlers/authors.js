@@ -2,6 +2,7 @@ import { Author } from '../models/Author.js';
 import { Book } from '../models/Book.js';
 import { checkBody, handleDbError, pick } from '../errors.js';
 
+// Authors are shared by all users.
 const FIELDS = ['name', 'born'];
 
 // All authors, sorted by name (the collation sorts "j" and "J" together).
@@ -45,6 +46,8 @@ export async function updateAuthor(req, res) {
 }
 
 // MongoDB has no foreign keys, so the "author still has books" rule is checked here.
+// This count deliberately looks at the books of ALL users (it is the one book query
+// without an owner): an author used by anyone must not disappear.
 export async function deleteAuthor(req, res) {
   const author = await Author.findById(req.params.id);
   if (!author) {
