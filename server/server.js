@@ -7,6 +7,7 @@ import { Book } from './models/Book.js';
 import { User } from './models/User.js';
 import { logger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
+import { register } from './handlers/auth.js';
 import { createBook, deleteBook, getBook, listBooks, replaceBook, updateBook } from './handlers/books.js';
 import { createAuthor, deleteAuthor, getAuthor, listAuthors, updateAuthor } from './handlers/authors.js';
 import { getStats } from './handlers/stats.js';
@@ -30,6 +31,10 @@ app.use(express.json());
 
 // One log line per request (method, path, status, time). Never the body.
 app.use(logger);
+
+// ---------- Public routes ----------
+
+app.post('/api/auth/register', register);
 
 // ---------- Routes ----------
 // Plain handler functions from ./handlers, registered here (no express.Router).
