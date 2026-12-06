@@ -723,3 +723,70 @@ type `preflight`:
 Only after that does the real `GET` go out, with `Authorization: Bearer eyJ...`, and gets
 `200` with `X-Total-Count` (readable because it is in `Access-Control-Expose-Headers`).
 The same preflight from curl (request 24 above) shows exactly these headers.
+## Reasoning questions
+
+**1. Order.** I moved `app.use(cors(...))` below the `requireAuth` lines, restarted the
+server and reloaded the books page while logged in. The first requests that failed were
+the **preflight `OPTIONS` requests** for `/api/books`, `/api/stats`, `/api/authors` and
+`/api/me`: the server log shows `OPTIONS /api/books?... -> 401`, the Network tab shows the
+real `GET`s as failed (`net::ERR_FAILED`, they were never sent), the console showed
+`Failed to load resource: the server responded with a status of 401 (Unauthorized)` for each
+preflight, and the page showed "Failed to fetch" (the `TypeError` that `fetch` throws for a
+CORS failure). The 401 response had no `Access-Control-Allow-Origin` header, so the browser
+treated the preflight as failed. A preflight never carries the `Authorization`
+header, so `requireAuth` answered 401 before `cors` could add its headers, and the browser
+therefore refused to send the real request at all.
+
+**2. Hashing.** SHA-256 is built to be fast: on my laptop 100,000 SHA-256 hashes took about
+51 ms, so an attacker with a stolen database can try billions of passwords per second on a
+GPU. bcrypt is slow on purpose, has a random salt in every hash (two users with the same
+password get different hashes, so no precomputed tables), and its cost can be raised when
+computers get faster. Measured on my computer: cost 10 = **49 ms**, cost 12 = **195 ms**,
+cost 14 = **777 ms** per hash; every +1 doubles the time. For an attacker, cost 14 means
+16 times fewer guesses per second than cost 10; for my login route it means every login
+takes almost a second of CPU, which also makes it easy to overload the server with many
+login requests, so I kept 12.
+
+**3. Tampering.** I changed `"role":"user"` to `"role":"admin"` in the payload of Bob's
+token and kept the old signature (request 12). The server answered **401**:
+`jwt.verify` recomputes the HMAC-SHA256 of the header and payload with the secret, the
+result did not match the signature, and it threw `JsonWebTokenError: invalid signature`.
+`jwt.decode` on the same token returns `{ role: 'admin', sub: '...', iat, exp }` without any
+complaint, because it only base64-decodes the payload and **never checks the signature or
+the expiry**. Anybody can write anything into a payload, so using `jwt.decode` for a
+decision would let every user make themselves an administrator.
+
+**4. Status codes.** **401**: `GET /api/me` without a token (request 11); 403 would be wrong
+because we do not even know who is asking, and 404 would be wrong because the resource
+exists. **403**: Alice (a normal user) deletes an author (request 19); she is known, so 401
+would be wrong (logging in again does not help), and 404 would be wrong because the author
+exists and every user can see it in the list anyway. **404**: Alice asks for Bob's book
+(request 15); 403 would tell her that a book with this id exists and belongs to someone else,
+and 401 would be wrong because her token is valid. Ownership is private, so "not found" is
+the honest answer from her point of view.
+
+**5. Login messages.** I sent a wrong password for `alice@example.com` and for
+`nobody@example.com` six times each. Identical: status `401`, the body
+`{"error":"Invalid email or password"}`, the `WWW-Authenticate` header and even the
+`Content-Length`. The times were also the same: 0.196-0.206 s for Alice and 0.196-0.197 s
+for the unknown email, because the unknown email is still compared against a dummy bcrypt
+hash (cost 12). What can still leak: **registration** answers 409 for an existing email, so
+anyone can test emails there; and small timing differences (the `findOne`, the database
+cache) could be measured with many requests.
+
+**6. Logout.** In the client I logged in as Alice, copied the token from `localStorage`,
+clicked **Log out** (the session disappeared from `localStorage` and I was on `/login`), and
+then sent `GET /api/me` with the old token: **200**, it still worked. The server is
+stateless: it only checks the signature and `exp`, and logging out just deleted the token
+in the browser. To really invalidate it the server needs state: a deny-list of token ids
+(`jti`) until they expire, a `tokenVersion` on the user that is put in the token and raised
+on logout, or very short-lived access tokens with refresh tokens that can be revoked.
+
+**7. Token storage.** The client keeps `{ token, user }` in **`localStorage`**. Any
+JavaScript running on the page can read it, so an **XSS** bug (or a malicious npm package in
+the client) could steal the token and use it from anywhere until it expires. In an
+**httpOnly cookie** JavaScript cannot read the token at all, so XSS cannot steal it (it could
+still send requests while the page is open). But the browser then sends the cookie
+automatically with every request, which brings **CSRF**: another site can make the user's
+browser send a request with the cookie, so we would need `SameSite` cookies or CSRF tokens,
+and cross-origin cookies also need `credentials: 'include'` and `Access-Control-Allow-Credentials`.
