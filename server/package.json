@@ -1,7 +1,7 @@
 {
   "name": "reading-list-server",
   "version": "1.0.0",
-  "description": "Assignment 10 - Reading List REST API (Express 5 + MongoDB/Mongoose)",
+  "description": "Assignment 11 - Reading List REST API with users, JWT authentication and roles (Express 5 + MongoDB/Mongoose)",
   "main": "server.js",
   "type": "module",
   "scripts": {
@@ -11,8 +11,10 @@
   },
   "license": "ISC",
   "dependencies": {
+    "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1"
   }
 }

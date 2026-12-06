@@ -1,17 +1,20 @@
 import express from 'express';
 import cors from 'cors';
+import { CLIENT_ORIGIN, PORT, checkJwtSecret } from './config.js';
 import { connectToDatabase } from './db.js';
 import { Author } from './models/Author.js';
 import { Book } from './models/Book.js';
+import { User } from './models/User.js';
 import { logger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
 import { createBook, deleteBook, getBook, listBooks, replaceBook, updateBook } from './handlers/books.js';
 import { createAuthor, deleteAuthor, getAuthor, listAuthors, updateAuthor } from './handlers/authors.js';
 import { getStats } from './handlers/stats.js';
 
+// Before anything else: without a strong secret no token would be safe, so do not start.
+checkJwtSecret();
+
 const app = express();
-const PORT = process.env.PORT || 3000;
-const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 
 // ---------- Middleware for every request (order matters) ----------
 
@@ -79,7 +82,7 @@ app.use((err, req, res, next) => {
 // Connect to MongoDB and build the indexes first, and only then accept requests.
 try {
   await connectToDatabase();
-  await Promise.all([Author.init(), Book.init()]);
+  await Promise.all([Author.init(), Book.init(), User.init()]);
 } catch (err) {
   console.error(`Could not connect to MongoDB: ${err.message}`);
   console.error('Is the database running? Try "docker compose up -d" in the project root.');
