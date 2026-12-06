@@ -27,15 +27,6 @@ export function handleDbError(err, res) {
   throw err;
 }
 
-// :id must be a 24-character hex string. Sends 400 and returns false when it is not.
-export function checkId(req, res, what) {
-  if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-    res.status(400).json({ error: `${what} id must be a valid ObjectId, got "${req.params.id}"` });
-    return false;
-  }
-  return true;
-}
-
 // The JSON body must be a plain object (not an array, not missing).
 export function checkBody(req, res) {
   const body = req.body;

@@ -3,37 +3,48 @@ import cors from 'cors';
 import { connectToDatabase } from './db.js';
 import { Author } from './models/Author.js';
 import { Book } from './models/Book.js';
-import authorsRouter from './routes/authors.js';
-import booksRouter from './routes/books.js';
-import statsRouter from './routes/stats.js';
+import { logger } from './middleware/logger.js';
+import { validateId } from './middleware/validateId.js';
+import { createBook, deleteBook, getBook, listBooks, replaceBook, updateBook } from './handlers/books.js';
+import { createAuthor, deleteAuthor, getAuthor, listAuthors, updateAuthor } from './handlers/authors.js';
+import { getStats } from './handlers/stats.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 
-// ---------- Middleware ----------
+// ---------- Middleware for every request (order matters) ----------
 
-// Only the client's exact origin may call the API from a browser.
+// CORS first, then JSON bodies, then the request log.
 app.use(
   cors({
-    origin: CLIENT_ORIGIN,
+    origin: CLIENT_ORIGIN, // only the client's exact origin
     exposedHeaders: ['Location', 'X-Total-Count'],
   }),
 );
 
-// Must come before the routes, otherwise req.body is undefined.
 app.use(express.json());
 
-app.use((req, res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
-  next();
-});
+// One log line per request (method, path, status, time). Never the body.
+app.use(logger);
 
 // ---------- Routes ----------
+// Plain handler functions from ./handlers, registered here (no express.Router).
 
-app.use('/api/authors', authorsRouter);
-app.use('/api/books', booksRouter);
-app.use('/api/stats', statsRouter);
+app.get('/api/books', listBooks);
+app.post('/api/books', createBook);
+app.get('/api/books/:id', validateId, getBook);
+app.put('/api/books/:id', validateId, replaceBook);
+app.patch('/api/books/:id', validateId, updateBook);
+app.delete('/api/books/:id', validateId, deleteBook);
+
+app.get('/api/stats', getStats);
+
+app.get('/api/authors', listAuthors);
+app.post('/api/authors', createAuthor);
+app.get('/api/authors/:id', validateId, getAuthor);
+app.patch('/api/authors/:id', validateId, updateAuthor);
+app.delete('/api/authors/:id', validateId, deleteAuthor);
 
 // Deliberately throws inside an async handler, to prove that Express 5
 // passes the rejected promise to the error middleware (kept from Assignment 9).
@@ -56,6 +67,7 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: 'Malformed JSON in request body' });
   }
 
+  // Only the error message and stack are logged, never req.body (it may hold a password).
   console.error(err);
   if (res.headersSent) {
     return next(err);
@@ -65,7 +77,6 @@ app.use((err, req, res, next) => {
 
 // ---------- Start ----------
 // Connect to MongoDB and build the indexes first, and only then accept requests.
-// If the database cannot be reached, stop with a clear message and exit code 1.
 try {
   await connectToDatabase();
   await Promise.all([Author.init(), Book.init()]);
