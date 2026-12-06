@@ -1,6 +1,10 @@
 import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
+import { JWT_EXPIRES_IN, JWT_SECRET } from '../config.js';
 import { User } from '../models/User.js';
 import { checkBody, handleDbError } from '../errors.js';
+import { sendUnauthorized } from '../middleware/auth.js';
 
 // Cost factor 12: 2^12 rounds. Slow enough to make guessing expensive,
 // fast enough (about 0.2 s on my laptop) for a login.
@@ -20,6 +24,25 @@ export function checkPassword(password) {
     return `password must be at most ${MAX_PASSWORD_BYTES} bytes long (bcrypt ignores everything after byte 72)`;
   }
   return null;
+}
+
+// A hash of a random value, made once. When the email is unknown, login still runs
+// one bcrypt.compare against this hash, so both failures take the same time.
+let dummyHashPromise = null;
+function getDummyHash() {
+  if (!dummyHashPromise) {
+    dummyHashPromise = bcrypt.hash(new mongoose.Types.ObjectId().toString(), BCRYPT_COST);
+  }
+  return dummyHashPromise;
+}
+
+// Token content: the user id as "sub" and the role. Nothing else (no email, no hash).
+function createToken(user) {
+  return jwt.sign({ role: user.role }, JWT_SECRET, {
+    algorithm: 'HS256',
+    subject: String(user._id),
+    expiresIn: JWT_EXPIRES_IN,
+  });
 }
 
 // email and password must both be strings. Returns an error message or null.
@@ -54,4 +77,31 @@ export async function register(req, res) {
     }
     handleDbError(err, res);
   }
+}
+
+// POST /api/auth/login
+// Unknown email and wrong password give exactly the same 401 answer.
+export async function login(req, res) {
+  if (!checkBody(req, res)) return;
+  const typeError = checkCredentialTypes(req.body);
+  if (typeError) return res.status(400).json({ error: typeError });
+
+  // Emails are stored in lower case, so the comparison is case-insensitive.
+  const email = req.body.email.trim().toLowerCase();
+  const user = await User.findOne({ email }).select('+passwordHash');
+
+  // Always one bcrypt.compare, also for an unknown email (against the dummy hash).
+  const hash = user ? user.passwordHash : await getDummyHash();
+  const passwordOk = await bcrypt.compare(req.body.password, hash);
+
+  if (!user || !passwordOk) {
+    return sendUnauthorized(res, 'Invalid email or password');
+  }
+
+  res.json({ token: createToken(user), user });
+}
+
+// Prepares the dummy hash at start-up, so the first unknown-email login is not faster or slower.
+export function warmUpAuth() {
+  return getDummyHash();
 }

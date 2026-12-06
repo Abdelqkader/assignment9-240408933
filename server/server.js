@@ -7,7 +7,7 @@ import { Book } from './models/Book.js';
 import { User } from './models/User.js';
 import { logger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
-import { register } from './handlers/auth.js';
+import { login, register, warmUpAuth } from './handlers/auth.js';
 import { createBook, deleteBook, getBook, listBooks, replaceBook, updateBook } from './handlers/books.js';
 import { createAuthor, deleteAuthor, getAuthor, listAuthors, updateAuthor } from './handlers/authors.js';
 import { getStats } from './handlers/stats.js';
@@ -35,6 +35,7 @@ app.use(logger);
 // ---------- Public routes ----------
 
 app.post('/api/auth/register', register);
+app.post('/api/auth/login', login);
 
 // ---------- Routes ----------
 // Plain handler functions from ./handlers, registered here (no express.Router).
@@ -88,6 +89,7 @@ app.use((err, req, res, next) => {
 try {
   await connectToDatabase();
   await Promise.all([Author.init(), Book.init(), User.init()]);
+  await warmUpAuth();
 } catch (err) {
   console.error(`Could not connect to MongoDB: ${err.message}`);
   console.error('Is the database running? Try "docker compose up -d" in the project root.');
