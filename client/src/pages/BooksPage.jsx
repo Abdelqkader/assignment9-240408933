@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import * as booksApi from '../api/books.js';
 import * as authorsApi from '../api/authors.js';
+import { useAuth } from '../AuthContext.jsx';
 import Controls from '../components/Controls.jsx';
 import BookList from '../components/BookList.jsx';
 import BookForm from '../components/BookForm.jsx';
@@ -8,12 +9,16 @@ import StatsPanel from '../components/StatsPanel.jsx';
 import AuthorsPanel from '../components/AuthorsPanel.jsx';
 import Pager from '../components/Pager.jsx';
 import ErrorMessage from '../components/ErrorMessage.jsx';
+import UserBar from '../components/UserBar.jsx';
 
 const START_FILTERS = { q: '', genre: '', read: '', author: '', tag: '', sort: 'createdAt', order: 'asc' };
 const PAGE_SIZE = 5;
 
 // The main page (only with a session): the signed-in user's own books.
 export default function BooksPage() {
+  const { user } = useAuth();
+  const isAdmin = user.role === 'admin';
+
   const [filters, setFilters] = useState(START_FILTERS);
   const [page, setPage] = useState(1);
   const [books, setBooks] = useState([]);
@@ -159,6 +164,11 @@ export default function BooksPage() {
     refresh();
   }
 
+  async function handleUpdateAuthor(author, changes) {
+    await authorsApi.updateAuthor(author.id, changes); // 403 for a non-admin, 400 / 409
+    refresh();
+  }
+
   async function handleDeleteAuthor(author) {
     await authorsApi.deleteAuthor(author.id); // 409 when the author still has books
     if (filters.author === author.id) changeFilters({ ...filters, author: '' });
@@ -170,6 +180,7 @@ export default function BooksPage() {
       <header>
         <h1>Reading List</h1>
         <p>A React client for my Express + MongoDB REST API with users and roles (Assignment 11).</p>
+        <UserBar />
       </header>
 
       <StatsPanel stats={stats} error={statsError} />
@@ -206,7 +217,13 @@ export default function BooksPage() {
           ) : (
             <BookForm key="new" authors={authors} onSubmit={handleAdd} />
           )}
-          <AuthorsPanel authors={authors} onAdd={handleAddAuthor} onDelete={handleDeleteAuthor} />
+          <AuthorsPanel
+            authors={authors}
+            canManage={isAdmin}
+            onAdd={handleAddAuthor}
+            onUpdate={handleUpdateAuthor}
+            onDelete={handleDeleteAuthor}
+          />
         </aside>
       </main>
     </div>
