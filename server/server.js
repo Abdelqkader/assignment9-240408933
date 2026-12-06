@@ -7,7 +7,7 @@ import { Book } from './models/Book.js';
 import { User } from './models/User.js';
 import { logger } from './middleware/logger.js';
 import { validateId } from './middleware/validateId.js';
-import { requireAuth } from './middleware/auth.js';
+import { requireAuth, requireRole } from './middleware/auth.js';
 import { login, me, register, warmUpAuth } from './handlers/auth.js';
 import { createBook, deleteBook, getBook, listBooks, replaceBook, updateBook } from './handlers/books.js';
 import { createAuthor, deleteAuthor, getAuthor, listAuthors, updateAuthor } from './handlers/authors.js';
@@ -65,12 +65,12 @@ app.delete('/api/books/:id', validateId, deleteBook);
 
 app.get('/api/stats', getStats);
 
-// Authors: shared by all users.
+// Authors: shared. Any signed-in user may read and add, only an admin may change or delete.
 app.get('/api/authors', listAuthors);
 app.post('/api/authors', createAuthor);
 app.get('/api/authors/:id', validateId, getAuthor);
-app.patch('/api/authors/:id', validateId, updateAuthor);
-app.delete('/api/authors/:id', validateId, deleteAuthor);
+app.patch('/api/authors/:id', requireRole('admin'), validateId, updateAuthor);
+app.delete('/api/authors/:id', requireRole('admin'), validateId, deleteAuthor);
 
 // Deliberately throws inside an async handler, to prove that Express 5
 // passes the rejected promise to the error middleware (kept from Assignment 9).

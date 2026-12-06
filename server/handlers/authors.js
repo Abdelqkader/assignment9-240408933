@@ -2,7 +2,8 @@ import { Author } from '../models/Author.js';
 import { Book } from '../models/Book.js';
 import { checkBody, handleDbError, pick } from '../errors.js';
 
-// Authors are shared by all users.
+// Authors are shared by all users: every signed-in user may list and add them,
+// only an administrator may change or delete them (requireRole in server.js).
 const FIELDS = ['name', 'born'];
 
 // All authors, sorted by name (the collation sorts "j" and "J" together).

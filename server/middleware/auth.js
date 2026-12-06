@@ -47,3 +47,14 @@ export async function requireAuth(req, res, next) {
   req.user = user;
   next();
 }
+
+// Runs after requireAuth. The user is known (authentication), but may not be allowed
+// to do this (authorization): that is a 403, not a 401.
+export function requireRole(...roles) {
+  return function checkRole(req, res, next) {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res.status(403).json({ error: `Only ${roles.join(' or ')} accounts may do this` });
+    }
+    next();
+  };
+}
