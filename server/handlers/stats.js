@@ -1,9 +1,11 @@
 import { Book } from '../models/Book.js';
 
-// GET /api/stats: computed from the database on every request with the aggregation
-// pipeline: MongoDB groups the books by genre, so the server never loads every book.
+// GET /api/stats: statistics of the signed-in user's books only.
+// Computed by MongoDB with the aggregation pipeline; $match on the owner comes first,
+// so the other users' books are never even grouped.
 export async function getStats(req, res) {
   const groups = await Book.aggregate([
+    { $match: { owner: req.user._id } },
     {
       $group: {
         _id: '$genre',

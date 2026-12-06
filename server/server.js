@@ -55,6 +55,7 @@ app.use('/api/crash', requireAuth);
 
 app.get('/api/me', me);
 
+// Books: always only the signed-in user's own books (see handlers/books.js).
 app.get('/api/books', listBooks);
 app.post('/api/books', createBook);
 app.get('/api/books/:id', validateId, getBook);
@@ -101,10 +102,12 @@ app.use((err, req, res, next) => {
 });
 
 // ---------- Start ----------
-// Connect to MongoDB and build the indexes first, and only then accept requests.
+// Connect to MongoDB and bring the indexes in line with the schemas first
+// (syncIndexes also drops the old title_author_unique index of Assignment 10),
+// and only then accept requests.
 try {
   await connectToDatabase();
-  await Promise.all([Author.init(), Book.init(), User.init()]);
+  await Promise.all([Author.syncIndexes(), Book.syncIndexes(), User.syncIndexes()]);
   await warmUpAuth();
 } catch (err) {
   console.error(`Could not connect to MongoDB: ${err.message}`);

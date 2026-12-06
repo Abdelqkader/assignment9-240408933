@@ -5,6 +5,13 @@ export const GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy'
 
 const bookSchema = new mongoose.Schema(
   {
+    // The user the book belongs to. Always set by the server from the token,
+    // never taken from the request body.
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'owner is required'],
+    },
     title: {
       type: String,
       required: [true, 'title is required'],
@@ -91,12 +98,15 @@ bookSchema.pre('validate', function () {
   }
 });
 
-// Same title (ignoring upper/lower case) + same author = duplicate.
+// Same owner + same title (ignoring upper/lower case) + same author = duplicate.
+// Two different users may both have "The Hobbit" by Tolkien, one user may not have it twice.
 // The collation with strength 2 makes the unique index case-insensitive.
+// owner comes first, so the index also serves every "books of this user" query.
 bookSchema.index(
-  { title: 1, author: 1 },
-  { unique: true, collation: { locale: 'en', strength: 2 }, name: 'title_author_unique' },
+  { owner: 1, title: 1, author: 1 },
+  { unique: true, collation: { locale: 'en', strength: 2 }, name: 'owner_title_author_unique' },
 );
+// Used when an author is deleted: "does any book (of any user) still use this author?"
 bookSchema.index({ author: 1 });
 
 export const Book = mongoose.model('Book', bookSchema);

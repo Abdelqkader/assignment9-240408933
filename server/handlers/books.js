@@ -3,6 +3,7 @@ import { Author } from '../models/Author.js';
 import { Book, GENRES } from '../models/Book.js';
 import { checkBody, handleDbError, pick } from '../errors.js';
 
+// "owner" is not in this list: it is never read from the request body.
 const FIELDS = ['title', 'author', 'year', 'genre', 'read', 'rating', 'tags'];
 const SORT_FIELDS = ['title', 'year', 'rating', 'createdAt'];
 // The same collation as the unique index: title comparisons ignore upper/lower case.
@@ -19,7 +20,7 @@ function escapeRegex(text) {
 }
 
 // Checks the query string of GET /api/books and builds the filter, sort and paging.
-// Returns { error } or { value }.
+// Returns { error } or { value }. The owner is added by the caller.
 function parseListQuery(query) {
   const keys = ['genre', 'read', 'author', 'tag', 'q', 'sort', 'order', 'limit', 'page'];
   for (const key of keys) {
@@ -88,9 +89,11 @@ async function checkAuthor(authorId) {
   return exists ? null : `author ${authorId} does not exist`;
 }
 
-// The query for the book of the :id route (validateId has already checked the id).
+// Every single-book query uses BOTH the id and the owner.
+// A book of another user is "not found", exactly like a book that does not exist,
+// so a user cannot even learn that someone else's book id is real.
 function ownBook(req) {
-  return { _id: req.params.id };
+  return { _id: req.params.id, owner: req.user._id };
 }
 
 function notFound(req, res) {
@@ -103,7 +106,8 @@ export async function listBooks(req, res) {
   const { error, value } = parseListQuery(req.query);
   if (error) return res.status(400).json({ error });
 
-  const filter = value.filter;
+  // The owner is added last, so no query parameter can replace it.
+  const filter = { ...value.filter, owner: req.user._id };
 
   try {
     // The page and the total count are two independent queries: run them together.
@@ -137,8 +141,9 @@ export async function createBook(req, res) {
   if (authorError) return res.status(400).json({ error: authorError });
 
   try {
-    const book = new Book(data);
-    await book.save(); // a duplicate title + author fails here with code 11000
+    // The owner is the authenticated user, whatever the body says.
+    const book = new Book({ ...data, owner: req.user._id });
+    await book.save(); // a duplicate owner + title + author fails here with code 11000
     await book.populate(POPULATE);
     res.status(201).location(`/api/books/${book.id}`).json(book);
   } catch (err) {
@@ -147,7 +152,7 @@ export async function createBook(req, res) {
 }
 
 // PUT replaces the whole book: omitted optional fields go back to their defaults,
-// omitted required fields make the validation fail.
+// omitted required fields make the validation fail. The owner never changes.
 export async function replaceBook(req, res) {
   if (!checkBody(req, res)) return;
   const data = pick(req.body, FIELDS);
