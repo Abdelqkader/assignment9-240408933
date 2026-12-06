@@ -644,3 +644,82 @@ Content-Length: 0
 Date: Sun, 06 Dec 2026 05:02:26 GMT
 
 ```
+## mongosh evidence
+
+Run inside the container (`docker compose exec mongo mongosh readinglist`):
+
+### `db.users.findOne()`
+
+```console
+readinglist> db.users.findOne({ email: "alice@example.com" })
+{
+  _id: ObjectId('6b14ec5b0c24263d6419dff0'),
+  email: 'alice@example.com',
+  passwordHash: '$2b$12$7Uj5/sEKjtJHM4CPzXLTa.embkkQ2kSLizQmThpu6sfUNohxgXn0y',
+  role: 'user',
+  createdAt: ISODate('2026-12-06T05:02:19.489Z'),
+  updatedAt: ISODate('2026-12-06T05:02:19.489Z'),
+  __v: 0
+}
+```
+
+What is stored: the email (already in lower case), the **bcrypt hash** and the role, plus
+the timestamps. `$2b$` is the bcrypt version, `12$` the cost factor, then 22 characters of
+random **salt** and 31 characters of the hash itself, all in one string. What is **not**
+stored: the password. There is no field from which it could be read back; the hash can only
+be used to check a password by hashing it again with the same salt. The API never returns
+`passwordHash`: the field has `select: false` and the shared `toJSON` transform deletes it.
+
+### `db.books.findOne()`
+
+```console
+readinglist> db.books.findOne({ title: "The Hobbit" })
+{
+  _id: ObjectId('6b14ec5b0c24263d6419e000'),
+  owner: ObjectId('6b14ec5b0c24263d6419dff1'),
+  title: 'The Hobbit',
+  author: ObjectId('6b14ec5b0c24263d6419dff4'),
+  year: 1937,
+  genre: 'fantasy',
+  read: false,
+  rating: null,
+  tags: [ 'to-read' ],
+  createdAt: ISODate('2026-12-06T05:02:19.495Z'),
+  updatedAt: ISODate('2026-12-06T05:02:19.495Z'),
+  __v: 0
+}
+```
+
+`owner` and `author` are both stored as **ObjectId references** (not as embedded documents,
+not as names): `owner` is the `_id` of a document in `users`, `author` the `_id` of a
+document in `authors`. The API turns `author` into `{ name, id }` with `populate`, and
+leaves `owner` as an id string. This "The Hobbit" belongs to Bob; Alice has her own
+"The Hobbit" with the same author, which the new index allows:
+
+```console
+readinglist> db.books.getIndexes().map(i => i.name)
+[ '_id_', 'author_1', 'owner_title_author_unique' ]
+```
+
+## Preflight evidence (browser Network tab)
+
+When the books page loads, the browser sends `GET http://localhost:3000/api/books?...` from
+the origin `http://localhost:5173`. Because the request is cross-origin and carries the
+non-simple header `Authorization`, the browser first sends a **preflight** request. In the
+Network tab (with the filter "All") it is the `OPTIONS` row directly above each `GET`, with
+type `preflight`:
+
+- Request: `OPTIONS /api/books?sort=createdAt&order=asc&page=1&limit=5`, with the request
+  headers `Origin: http://localhost:5173`, `Access-Control-Request-Method: GET` and
+  `Access-Control-Request-Headers: authorization`. **No** `Authorization` header: a
+  preflight never carries the token.
+- Response: **`204 No Content`** with
+  - `Access-Control-Allow-Origin: http://localhost:5173` - this origin may call the API,
+  - `Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE` - these methods are allowed,
+  - `Access-Control-Allow-Headers: Content-Type,Authorization` - the header that allowed the
+    `Authorization` header to be sent,
+  - `Vary: Origin`.
+
+Only after that does the real `GET` go out, with `Authorization: Bearer eyJ...`, and gets
+`200` with `X-Total-Count` (readable because it is in `Access-Control-Expose-Headers`).
+The same preflight from curl (request 24 above) shows exactly these headers.
