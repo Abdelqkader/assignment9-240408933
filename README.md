@@ -790,3 +790,69 @@ still send requests while the page is open). But the browser then sends the cook
 automatically with every request, which brings **CSRF**: another site can make the user's
 browser send a request with the cookie, so we would need `SameSite` cookies or CSRF tokens,
 and cross-origin cookies also need `credentials: 'include'` and `Access-Control-Allow-Credentials`.
+## Self-study notes
+
+- **bcrypt and 72 bytes.** bcrypt (based on the Blowfish key schedule) uses at most 72
+  bytes of the password as key; the rest is silently ignored, so two long passwords that
+  differ only after byte 72 would have the same hash. The limit is in bytes, not characters:
+  in UTF-8 `ş` is 2 bytes and an emoji 4. I check `Buffer.byteLength(password, 'utf8') > 72`
+  and answer 400, instead of letting part of the password be ignored.
+- **The same time for an unknown email.** At start-up the server makes one bcrypt hash of a
+  random value (cost 12). When the email does not exist, login runs `bcrypt.compare` against
+  that dummy hash, so both failures cost one bcrypt comparison (question 5).
+- **A strong secret.** `crypto.randomBytes(48).toString('base64url')` gives 48 random bytes
+  (384 bits) as 64 URL-safe characters. HS256 secrets should be at least as long as the hash
+  output (32 bytes); a short or guessable secret can be brute-forced offline from one token.
+  The server exits if `JWT_SECRET` is shorter than 32 characters.
+- **`jwt.verify`.** I pass `{ algorithms: ['HS256'] }` so a token whose header says another
+  algorithm (for example `none`) is refused. Errors: `TokenExpiredError` (with `expiredAt`)
+  for an old `exp`, `NotBeforeError` for `nbf`, and `JsonWebTokenError` for everything else
+  (bad signature, malformed token, wrong algorithm). The first two extend
+  `JsonWebTokenError`, so `requireAuth` turns every `JsonWebTokenError` into the same 401;
+  any other error goes to the error middleware.
+- **`WWW-Authenticate`.** RFC 9110 says a 401 response must contain a `WWW-Authenticate`
+  header that tells the client which authentication scheme to use. Mine says
+  `Bearer realm="reading-list"` for every 401, including the failed login. A 403 does not
+  need it, because new credentials would not help.
+- **Expired tokens for tests.** `jwt.sign(payload, secret, { expiresIn: 1 })` and waiting two
+  seconds, or `JWT_EXPIRES_IN=10s` in `.env` (request 13).
+- **Refresh tokens (explained, not implemented).** The access token is short-lived (for
+  example 5-15 minutes) and sent with every request. At login the server also gives a
+  long-lived **refresh token**, stored on the server side (or its hash) and in an httpOnly
+  cookie. When the access token expires, the client calls a refresh route that checks the
+  refresh token and issues a new access token (and usually a new refresh token, "rotation").
+  Logout or a stolen-token report deletes the refresh token on the server, so the user is
+  really logged out within a few minutes.
+- **Express 5 and async middleware.** `requireAuth` is an `async` function. If
+  `User.findById` throws (for example the database is down), Express 5 passes the rejected
+  promise to the error middleware, so the answer is a 500, not a 401.
+- **`select: false` and `toJSON`.** `select: false` keeps `passwordHash` out of normal
+  queries; login asks for it with `.select('+passwordHash')`. The `toJSON` transform deletes
+  it as a second protection, because `User.create()` returns a document that still has the
+  hash in memory.
+
+## Challenges
+
+- **No `express.Router`.** In Assignment 10 my routes were Router modules. I rewrote them
+  as plain exported functions in `server/handlers/` and registered every route in
+  `server.js`; it is longer, but the full middleware order is now in one file.
+- **The old unique index.** My database still had the Assignment 10 index
+  `title_author_unique` on `{ title, author }`. `Model.init()` only creates missing indexes
+  and never removes old ones, so that index would have kept refusing "The Hobbit" for a
+  second user. I use `syncIndexes()` at start-up and in the seed, which also drops indexes
+  that are no longer in the schema (`getIndexes()` above shows only the new one).
+- **Token before the first request.** React runs the effects of children before the
+  effects of their parents, so if the AuthProvider set the token in a `useEffect`, the books
+  page's first requests after a reload would go out without it. Reading `localStorage` in
+  the `useState` initializer and calling `setAuthToken` there solves it, because the
+  initializer runs during the first render, before any effect.
+- **401 handler vs. a failed login.** A wrong password is also a 401, but it must not show
+  "Your session has expired". `request.js` remembers whether the request carried a token
+  and calls the handler only then.
+- **Seeding twice logs everyone out.** `npm run seed` deletes the users, so tokens issued
+  before it belong to users that no longer exist. `requireAuth` loads the user on every
+  request, so those tokens get a 401 and the client goes back to the login page, which is
+  the correct behaviour.
+- **bcrypt on npm 11.** npm warned that it did not run bcrypt's install script, but bcrypt 6
+  ships prebuilt binaries (`prebuilds/darwin-arm64`), so it worked without compiling.
+  I did not need `bcryptjs`.
