@@ -240,3 +240,407 @@ Registered in `server.js` in this order, each for one reason:
 - Nothing changes on screen before the server confirms it (the list is reloaded or the
   saved object from the server replaces the old one), all state updates create new
   objects/arrays, and user text is only rendered as text (no `dangerouslySetInnerHTML`).
+## Testing evidence (curl)
+
+All requests were made with the seeded data (`npm run seed`). `$ALICE`, `$BOB` and `$ADMIN` are tokens from `POST /api/auth/login`. The `Connection`, `Keep-Alive`, `ETag` and `X-Powered-By` lines are left out to keep the output short. The server log for all of these requests has one line per request and contains no password, hash or token.
+
+### 1. 201 - register (the email is stored in lower case, no hash in the answer)
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"Zeynep@Example.com","password":"zeynep-pass-1"}' http://localhost:3000/api/auth/register
+
+HTTP/1.1 201 Created
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Location: /api/me
+Content-Type: application/json; charset=utf-8
+Content-Length: 154
+Date: Sun, 06 Dec 2026 05:02:22 GMT
+
+{"email":"zeynep@example.com","role":"user","createdAt":"2026-12-06T05:02:22.756Z","updatedAt":"2026-12-06T05:02:22.756Z","id":"6b14ec5e1e998c2415d46989"}
+```
+
+### 2. 201 - register with an extra `"role": "admin"`: the account is still a normal `user`
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"mallory@example.com","password":"mallory-pass-1","role":"admin"}' http://localhost:3000/api/auth/register
+
+HTTP/1.1 201 Created
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Location: /api/me
+Content-Type: application/json; charset=utf-8
+Content-Length: 155
+Date: Sun, 06 Dec 2026 05:02:22 GMT
+
+{"email":"mallory@example.com","role":"user","createdAt":"2026-12-06T05:02:22.961Z","updatedAt":"2026-12-06T05:02:22.961Z","id":"6b14ec5e1e998c2415d4698a"}
+```
+
+### 3. 409 - the same email again (error 11000 from the unique index)
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"zeynep@example.com","password":"another-pass-2"}' http://localhost:3000/api/auth/register
+
+HTTP/1.1 409 Conflict
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 53
+Date: Sun, 06 Dec 2026 05:02:23 GMT
+
+{"error":"An account with this email already exists"}
+```
+
+### 4. 400 - a password that is too short
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"not-an-email","password":"short"}' http://localhost:3000/api/auth/register
+
+HTTP/1.1 400 Bad Request
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 55
+Date: Sun, 06 Dec 2026 05:02:23 GMT
+
+{"error":"password must be at least 8 characters long"}
+```
+
+### 5. 400 - an invalid email (the schema's `match` rule)
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"not-an-email","password":"long-enough-1"}' http://localhost:3000/api/auth/register
+
+HTTP/1.1 400 Bad Request
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 79
+Date: Sun, 06 Dec 2026 05:02:23 GMT
+
+{"error":"Validation failed","details":["email must be a valid email address"]}
+```
+
+### 6. 200 - login (the email is compared case-insensitively: `ALICE@example.com` works)
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"ALICE@example.com","password":"reading-list-2026"}' http://localhost:3000/api/auth/login
+
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 364
+Date: Sun, 06 Dec 2026 05:02:23 GMT
+
+{"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoidXNlciIsImlhdCI6MTc5NjUzMzM0MywiZXhwIjoxNzk2NTM2OTQzLCJzdWIiOiI2YjE0ZWM1YjBjMjQyNjNkNjQxOWRmZjAifQ.PNqfGni-mL-y_4hMvA8gT34ERtstP6h24fZWb9FljGI","user":{"email":"alice@example.com","role":"user","createdAt":"2026-12-06T05:02:19.489Z","updatedAt":"2026-12-06T05:02:19.489Z","id":"6b14ec5b0c24263d6419dff0"}}
+```
+
+### 7. 401 - wrong password
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"alice@example.com","password":"wrong-password"}' http://localhost:3000/api/auth/login
+
+HTTP/1.1 401 Unauthorized
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+WWW-Authenticate: Bearer realm="reading-list"
+Content-Type: application/json; charset=utf-8
+Content-Length: 37
+Date: Sun, 06 Dec 2026 05:02:23 GMT
+
+{"error":"Invalid email or password"}
+```
+
+### 8. 401 - unknown email: exactly the same answer as the wrong password above
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"nobody@example.com","password":"wrong-password"}' http://localhost:3000/api/auth/login
+
+HTTP/1.1 401 Unauthorized
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+WWW-Authenticate: Bearer realm="reading-list"
+Content-Type: application/json; charset=utf-8
+Content-Length: 37
+Date: Sun, 06 Dec 2026 05:02:23 GMT
+
+{"error":"Invalid email or password"}
+```
+
+### 9. 400 - login without a password field
+
+```console
+$ curl --include -H 'Content-Type: application/json' -d '{"email":"alice@example.com"}' http://localhost:3000/api/auth/login
+
+HTTP/1.1 400 Bad Request
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 63
+Date: Sun, 06 Dec 2026 05:02:23 GMT
+
+{"error":"email and password are required and must be strings"}
+```
+
+### 10. 200 - `GET /api/me` with Alice's token
+
+```console
+$ curl --include -H "Authorization: Bearer $ALICE" http://localhost:3000/api/me
+
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 153
+Date: Sun, 06 Dec 2026 05:02:24 GMT
+
+{"email":"alice@example.com","role":"user","createdAt":"2026-12-06T05:02:19.489Z","updatedAt":"2026-12-06T05:02:19.489Z","id":"6b14ec5b0c24263d6419dff0"}
+```
+
+### 11. 401 - `GET /api/me` without a token
+
+```console
+$ curl --include http://localhost:3000/api/me
+
+HTTP/1.1 401 Unauthorized
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+WWW-Authenticate: Bearer realm="reading-list"
+Content-Type: application/json; charset=utf-8
+Content-Length: 35
+Date: Sun, 06 Dec 2026 05:02:24 GMT
+
+{"error":"Authentication required"}
+```
+
+### 12. 401 - tampered token
+
+```console
+$ curl --include -H "Authorization: Bearer $TAMPERED" http://localhost:3000/api/me
+
+HTTP/1.1 401 Unauthorized
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+WWW-Authenticate: Bearer realm="reading-list"
+Content-Type: application/json; charset=utf-8
+Content-Length: 35
+Date: Sun, 06 Dec 2026 05:02:24 GMT
+
+{"error":"Authentication required"}
+```
+
+How I made it: I took Bob's valid token, decoded the middle part (the payload) from base64url, changed `"role":"user"` to `"role":"admin"`, encoded it again and put the token back together with the **old signature**. `jwt.verify` computes the HMAC of the new header + payload with the secret, it does not match the signature, and it throws `JsonWebTokenError: invalid signature`.
+
+### 13. 401 - expired token
+
+```console
+$ curl --include -H "Authorization: Bearer $EXPIRED" http://localhost:3000/api/me
+
+HTTP/1.1 401 Unauthorized
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+WWW-Authenticate: Bearer realm="reading-list"
+Content-Type: application/json; charset=utf-8
+Content-Length: 35
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"error":"Authentication required"}
+```
+
+How I made it: a token signed with the real secret but with `expiresIn: 1` (one second), used two seconds later:
+
+```bash
+node --env-file=.env --input-type=module -e 'import jwt from "jsonwebtoken"; console.log(jwt.sign({ role: "user" }, process.env.JWT_SECRET, { algorithm: "HS256", subject: "<alice id>", expiresIn: 1 }))'
+```
+
+`jwt.verify` throws `TokenExpiredError: jwt expired`. (Setting `JWT_EXPIRES_IN=10s` in `.env` and waiting works too.)
+
+### 14. 200 - Bob reads his own book
+
+```console
+$ curl --include -H "Authorization: Bearer $BOB" http://localhost:3000/api/books/6b14ec5b0c24263d6419e000
+
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 312
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"owner":"6b14ec5b0c24263d6419dff1","title":"The Hobbit","author":{"name":"J. R. R. Tolkien","id":"6b14ec5b0c24263d6419dff4"},"year":1937,"genre":"fantasy","read":false,"rating":null,"tags":["to-read"],"createdAt":"2026-12-06T05:02:19.495Z","updatedAt":"2026-12-06T05:02:19.495Z","id":"6b14ec5b0c24263d6419e000"}
+```
+
+### 15. 404 - Alice asks for Bob's book (the same id as above)
+
+```console
+$ curl --include -H "Authorization: Bearer $ALICE" http://localhost:3000/api/books/6b14ec5b0c24263d6419e000
+
+HTTP/1.1 404 Not Found
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 51
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"error":"Book 6b14ec5b0c24263d6419e000 not found"}
+```
+
+### 16. 404 - Alice tries to delete Bob's book
+
+```console
+$ curl --include -X DELETE -H "Authorization: Bearer $ALICE" http://localhost:3000/api/books/6b14ec5b0c24263d6419e000
+
+HTTP/1.1 404 Not Found
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 51
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"error":"Book 6b14ec5b0c24263d6419e000 not found"}
+```
+
+### 17. 201 - Alice creates a book with Bob's id as `owner` in the body: the owner is Alice
+
+```console
+$ curl --include -H "Authorization: Bearer $ALICE" -H 'Content-Type: application/json' -d '{"title":"Tiny Experiments","author":"6b14ec5b0c24263d6419dff8","year":2024,"genre":"non-fiction","owner":"6b14ec5b0c24263d6419dff1"}' http://localhost:3000/api/books
+
+HTTP/1.1 201 Created
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Location: /api/books/6b14ec621e998c2415d4698d
+Content-Type: application/json; charset=utf-8
+Content-Length: 308
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"owner":"6b14ec5b0c24263d6419dff0","title":"Tiny Experiments","author":{"name":"James Clear","id":"6b14ec5b0c24263d6419dff8"},"year":2024,"genre":"non-fiction","read":false,"rating":null,"tags":[],"createdAt":"2026-12-06T05:02:26.860Z","updatedAt":"2026-12-06T05:02:26.860Z","id":"6b14ec621e998c2415d4698d"}
+```
+
+### 18. 409 - the same title + author twice for the same user (Bob has "The Hobbit" too, which is fine)
+
+```console
+$ curl --include -H "Authorization: Bearer $ALICE" -H 'Content-Type: application/json' -d '{"title":"the hobbit","author":"6b14ec5b0c24263d6419dff4","year":1937}' http://localhost:3000/api/books
+
+HTTP/1.1 409 Conflict
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 89
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"error":"Duplicate value: another document already has the same owner + title + author"}
+```
+
+### 19. 403 - a normal user deletes an author
+
+```console
+$ curl --include -X DELETE -H "Authorization: Bearer $ALICE" http://localhost:3000/api/authors/6b14ec621e998c2415d4698f
+
+HTTP/1.1 403 Forbidden
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 43
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"error":"Only admin accounts may do this"}
+```
+
+### 20. 204 - the administrator deletes the same author
+
+```console
+$ curl --include -X DELETE -H "Authorization: Bearer $ADMIN" http://localhost:3000/api/authors/6b14ec621e998c2415d4698f
+
+HTTP/1.1 204 No Content
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+```
+
+### 21. 409 - the administrator deletes an author who still has books
+
+```console
+$ curl --include -X DELETE -H "Authorization: Bearer $ADMIN" http://localhost:3000/api/authors/6b14ec5b0c24263d6419dff8
+
+HTTP/1.1 409 Conflict
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 120
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"error":"Cannot delete \"James Clear\": the author still has 2 book(s). Those books must be deleted or changed first."}
+```
+
+An administrator may delete authors, but the integrity rule from Assignment 10 still applies: James Clear is used by Bob's "Atomic Habits" and Alice's new book, so the answer is 409, counting the books of all users.
+
+### 22. 200 - `GET /api/stats` for Alice
+
+```console
+$ curl --include -H "Authorization: Bearer $ALICE" http://localhost:3000/api/stats
+
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 127
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"total":7,"read":4,"unread":3,"averageRating":4.5,"byGenre":{"fantasy":2,"fiction":2,"history":1,"non-fiction":1,"science":1}}
+```
+
+### 23. 200 - `GET /api/stats` for Bob: different numbers, only his own books
+
+```console
+$ curl --include -H "Authorization: Bearer $BOB" http://localhost:3000/api/stats
+
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Type: application/json; charset=utf-8
+Content-Length: 113
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+{"total":6,"read":2,"unread":4,"averageRating":4,"byGenre":{"fantasy":3,"history":1,"non-fiction":1,"science":1}}
+```
+
+### 24. 204 - the preflight for a request with an `Authorization` header (see also the next part)
+
+```console
+$ curl --include -X OPTIONS -H 'Origin: http://localhost:5173' -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization' http://localhost:3000/api/books
+
+HTTP/1.1 204 No Content
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE
+Access-Control-Allow-Headers: Content-Type,Authorization
+Access-Control-Expose-Headers: Location,X-Total-Count,WWW-Authenticate
+Content-Length: 0
+Date: Sun, 06 Dec 2026 05:02:26 GMT
+
+```
